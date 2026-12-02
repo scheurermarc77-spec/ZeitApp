@@ -79,9 +79,12 @@ function renderClock() {
   el('hero').classList.toggle('running',!!current);
   el('runningArea').textContent = current ? areaById(current.area)?.name + ' · seit ' + date(current.start,clockDate) : '';
   el('choose').hidden = !!current;
+  el('backdate').disabled = !!current;
   el('areaSelect').disabled = !!current;
   if (!options.some(area => area.id === selected)) selected = '';
-  el('areaSelect').replaceChildren(new Option('Bitte wählen',''), ...options.map(area => new Option(area.name,area.id)));
+  const placeholder = new Option('Bitte wählen','');
+  placeholder.disabled = true;
+  el('areaSelect').replaceChildren(placeholder, ...options.map(area => new Option(area.name,area.id)));
   el('areaSelect').value = selected;
   el('stamp').textContent = current ? 'Ausstempeln' : 'Einstempeln';
   el('stamp').disabled = !current && !selected;
@@ -98,7 +101,7 @@ function tick() {
 function renderReport() {
   const now = Date.now();
   const [from,to] = bounds(new Date(now),period,offset);
-  const entries = data.stamps.filter(s => s.start < to && s.start <= now && ((s.end ?? now) > from || s.start >= from)).reverse();
+  const entries = data.stamps.filter(s => s.start < to && s.start <= now && ((s.end ?? now) > from || s.start >= from)).sort((a,b) => b.start-a.start);
   const totals = new Map();
   for (const stamp of entries) totals.set(stamp.area,(totals.get(stamp.area) ?? 0)+overlap(stamp,from,to,now));
   el('periodLabel').textContent = [
@@ -126,7 +129,12 @@ function renderReport() {
     const start = date(stamp.start,{...shortDate,...clockDate});
     const end = stamp.end === null ? 'läuft' : date(stamp.end,new Date(stamp.start).toDateString() === new Date(stamp.end).toDateString() ? clockDate : {...shortDate,...clockDate});
     caption.append(node('div',start+' – '+end,'note'));
-    details.append(line(caption,node('strong',time(overlap(stamp,from,to,now)))));
+    const actions = node('div',null,'line');
+    const edit = node('button','Korrigieren');
+    edit.setAttribute('aria-label','Stempelzeit vom ' + start + ' korrigieren');
+    edit.onclick = () => openStampEditor('edit',stamp);
+    actions.append(node('strong',time(overlap(stamp,from,to,now))),edit);
+    details.append(line(caption,actions));
   }
   target.replaceChildren(node('h2','Nach Bereich'),summary,node('h2','Stempelzeiten'),details);
 }
@@ -212,11 +220,100 @@ el('areaForm').onsubmit = event => {
     if (editing) Object.assign(state.areas.find(a => a.id === id),values);
     else state.areas.push(values);
   })) {
-    if (!editing && page === 'clock') selected = id;
+    if (!editing && page === 'clock') selected = '';
     el('editor').close();
     render();
   } else if (!el('error').hidden) showError(el('error').textContent);
 };
+let entryMode = 'manual', entryOriginal = null;
+
+function dateTimeInput(ms) {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+}
+
+function parseDateTime(value, original) {
+  if (original != null && value === dateTimeInput(original)) return original;
+  const ms = +new Date(value);
+  return Number.isFinite(ms) && dateTimeInput(ms) === value ? ms : NaN;
+}
+
+function openStampEditor(mode, stamp = null) {
+  entryMode = mode;
+  entryOriginal = stamp;
+  const backward = mode === 'backdate';
+  const open = stamp?.end === null;
+  const areaSelect = el('entryArea');
+  const options = data.areas.filter(area => !area.archived || area.id === stamp?.area);
+  const placeholder = new Option('Bitte wählen','');
+  placeholder.disabled = true;
+  areaSelect.replaceChildren(placeholder, ...options.map(a => new Option(a.name,a.id)));
+  areaSelect.value = stamp?.area ?? '';
+  el('stampTitle').textContent = backward ? 'Rückwirkend einstempeln' : stamp ? 'Stempelzeit korrigieren' : 'Arbeitszeit eintragen';
+  el('stampHint').textContent = backward ? 'Die Stempeluhr läuft ab dem gewählten Beginn.' : open ? 'Ende leer lassen, um die Stempeluhr weiterlaufen zu lassen.' : '';
+  el('stampHint').hidden = !el('stampHint').textContent;
+  const now = Date.now();
+  const max = dateTimeInput(now);
+  el('entryStart').max = max;
+  el('entryEnd').max = max;
+  el('entryStart').value = stamp ? dateTimeInput(stamp.start) : '';
+  el('entryEnd').value = stamp?.end != null ? dateTimeInput(stamp.end) : '';
+  el('entryEndRow').hidden = backward;
+  el('entryEnd').disabled = backward;
+  el('entryEnd').required = !backward && !open;
+  el('entryError').hidden = true;
+  el('saveEntry').textContent = backward ? 'Einstempeln' : 'Speichern';
+  if (!options.length) {
+    error('Lege zuerst unter «Bereiche» einen Arbeitsbereich an.');
+    return;
+  }
+  el('stampEditor').showModal();
+}
+
+function validateEntry(state, entry, original, now) {
+  if (!state.areas.some(area => area.id === entry.area && (!area.archived || area.id === original?.area))) return 'Wähle einen Arbeitsbereich.';
+  if (!Number.isFinite(entry.start) || entry.start > now) return 'Wähle einen gültigen Beginn bis jetzt.';
+  if (entry.end !== null && (!Number.isFinite(entry.end) || entry.end <= entry.start || entry.end > now)) return 'Das Ende muss nach dem Beginn liegen und darf nicht in der Zukunft sein.';
+  if (entry.end === null && state.stamps.some(s => s.id !== entry.id && s.end === null)) return 'Stemple zuerst die laufende Arbeitszeit aus.';
+  const overlaps = state.stamps.some(s => s.id !== entry.id && s.start < (entry.end ?? Infinity) && (s.end ?? Infinity) > entry.start && (s.end === null || s.end > s.start));
+  return overlaps ? 'Diese Zeit überschneidet sich mit einem bestehenden Eintrag.' : '';
+}
+
+el('entryForm').onsubmit = event => {
+  event.preventDefault();
+  const original = entryOriginal;
+  const now = Date.now();
+  const endValue = el('entryEnd').value;
+  const entry = {
+    id: original?.id ?? crypto.randomUUID(),
+    area: el('entryArea').value,
+    start: parseDateTime(el('entryStart').value,original?.start),
+    end: endValue && entryMode !== 'backdate' ? parseDateTime(endValue,original?.end) : null
+  };
+  const showError = message => {
+    el('entryError').textContent = message;
+    el('entryError').hidden = false;
+  };
+  el('entryError').hidden = true;
+  if (save(state => {
+    const index = state.stamps.findIndex(s => s.id === entry.id);
+    if (original && (index < 0 || state.stamps[index].start !== original.start || state.stamps[index].end !== original.end || state.stamps[index].area !== original.area)) {
+      showError('Dieser Eintrag wurde inzwischen geändert. Öffne ihn erneut.');
+      return false;
+    }
+    const problem = entry.end === null && entryMode === 'manual' ? 'Gib das Ende der Arbeitszeit ein.' : validateEntry(state,entry,original,now);
+    if (problem) { showError(problem); return false; }
+    if (index < 0) state.stamps.push(entry);
+    else state.stamps[index] = entry;
+  })) {
+    el('stampEditor').close();
+    render();
+  } else if (!el('error').hidden) showError(el('error').textContent);
+};
+el('manualClock').onclick = el('manualReport').onclick = () => openStampEditor('manual');
+el('backdate').onclick = () => openStampEditor('backdate');
+el('cancelEntry').onclick = () => el('stampEditor').close();
 el('add').onclick = el('addHere').onclick = () => openEditor();
 el('cancel').onclick = () => el('editor').close();
 el('prev').onclick = () => { offset--; renderReport(); };
