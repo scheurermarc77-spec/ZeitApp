@@ -79,6 +79,7 @@ function renderClock() {
   el('hero').classList.toggle('running',!!current);
   el('runningArea').textContent = current ? areaById(current.area)?.name + ' · seit ' + date(current.start,clockDate) : '';
   el('choose').hidden = !!current;
+  areaPrompt.hidden = true;
   el('backdate').disabled = !!current;
   el('areaSelect').disabled = !!current;
   if (!options.some(area => area.id === selected)) selected = '';
@@ -87,7 +88,6 @@ function renderClock() {
   el('areaSelect').replaceChildren(placeholder, ...options.map(area => new Option(area.name,area.id)));
   el('areaSelect').value = selected;
   el('stamp').textContent = current ? 'Ausstempeln' : 'Einstempeln';
-  el('stamp').disabled = !current && !selected;
   el('stamp').classList.toggle('stop',!!current);
   tick();
 }
@@ -180,9 +180,20 @@ el('onboard').onsubmit = event => {
   const alias = el('alias').value.trim();
   if (alias && save(state => { state.alias = alias; })) render();
 };
+const areaPrompt = node('p',null,'error');
+areaPrompt.setAttribute('role','alert');
+areaPrompt.hidden = true;
+el('areaSelect').after(areaPrompt);
+el('areaSelect').addEventListener('invalid', event => {
+  event.preventDefault();
+  const hasAreas = data.areas.some(area => !area.archived);
+  areaPrompt.textContent = hasAreas ? 'Wähle zuerst einen Arbeitsbereich.' : 'Füge zuerst einen Arbeitsbereich hinzu.';
+  areaPrompt.hidden = false;
+  el(hasAreas ? 'areaSelect' : 'addHere').focus();
+});
 el('areaSelect').onchange = event => {
   selected = event.target.value;
-  el('stamp').disabled = !selected;
+  areaPrompt.hidden = true;
 };
 el('stampForm').onsubmit = event => {
   event.preventDefault();
