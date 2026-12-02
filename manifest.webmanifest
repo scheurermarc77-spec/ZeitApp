@@ -1,0 +1,1 @@
+{"name": "TaktBlitz", "short_name": "TaktBlitz", "start_url": "./", "scope": "./", "display": "standalone", "theme_color": "#161029", "background_color": "#161029", "icons": [{"src": "icon.png", "sizes": "1024x1024", "type": "image/png"}]}

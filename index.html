@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="de-CH">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#161029">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<title>TaktBlitz</title>
+<style>
+:root{color-scheme:dark;--bg:#161029;--panel:#29203f;--lime:#d5fc55;--violet:#c8b7ff;--muted:#d3cae2;font-family:system-ui,sans-serif;background:var(--bg);color:#fff}
+*{box-sizing:border-box}body{margin:0}main{max-width:580px;margin:auto;padding:max(24px,env(safe-area-inset-top)) 20px calc(115px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;color:var(--lime);font-weight:800;letter-spacing:.05em}header img{width:42px;height:42px;border-radius:11px}
+h1{font-size:clamp(2.15rem,8vw,3.3rem);line-height:1.05;margin:24px 0 20px;overflow-wrap:anywhere}h2{font-size:1.1rem;margin:22px 0 10px}p{color:var(--muted)}
+.card{border-radius:24px;background:var(--panel);padding:20px;margin:12px 0}.hero{text-align:center;background:linear-gradient(155deg,#382b59,#241b3d);border:1px solid #574779;color:var(--violet)}.hero.running{color:var(--lime)}
+.clock{display:block;font-size:clamp(2.45rem,11vw,4.5rem);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.06em;margin:10px 0}.mark{font-size:1.8rem}
+input,select,button{font:inherit;min-height:46px;border-radius:13px}input,select{width:100%;padding:10px 12px;border:1px solid #73648a;background:#211933;color:white}label{display:block;font-weight:650;margin-bottom:8px}form>*+*{margin-top:12px}
+button{border:0;background:#352a4e;color:white;padding:10px 14px;font-weight:700;cursor:pointer}.primary{background:var(--lime);color:#161029;width:100%;margin-top:12px}.primary.stop{background:var(--violet)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--violet);outline-offset:2px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#271d3e;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #4b3b64}
+nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.segments button{flex:1;padding-inline:5px}button[aria-pressed=true]{background:var(--lime);color:#161029}
+.line{display:flex;justify-content:space-between;align-items:center;gap:12px}.line span:first-child{min-width:0;overflow-wrap:anywhere}.line strong{white-space:nowrap}.row{padding:12px 0;border-bottom:1px solid #504266}.row:last-child{border-bottom:0}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}.note{font-size:.875rem;color:var(--muted)}.period{margin:14px 0;text-align:center}.period button{min-width:44px}.total{font-size:2.4rem;color:var(--lime);display:block;font-weight:850}.text-button{margin-top:8px}.error{color:#ffb6b6}dialog{width:min(92%,460px);background:var(--panel);color:white;border:1px solid #6a567e;border-radius:20px;padding:20px}dialog::backdrop{background:#110c20cc}[hidden]{display:none!important}
+</style>
+<main>
+<header><img src="icon.png" alt="">TaktBlitz</header>
+<p id="error" class="error" role="alert" hidden></p>
+<section id="welcome" hidden>
+<h1>Deine Zeit. Dein Takt.</h1>
+<form id="onboard" class="card">
+<label for="alias">Wie möchtest du hier heissen?</label>
+<input id="alias" placeholder="Pseudonym" maxlength="40" autocomplete="nickname" required>
+<button class="primary">Los geht’s</button>
+<p class="note">Deine Arbeitszeiten bleiben in diesem Browser.</p>
+</form>
+</section>
+<section id="clockPage" hidden>
+<h1 id="greeting"></h1>
+<div id="hero" class="card hero"><span class="mark" aria-hidden="true">⚡</span><div id="status"></div><strong id="timer" class="clock">00:00:00</strong><div id="runningArea"></div></div>
+<form id="stampForm">
+<div id="choose"><label for="areaSelect">Arbeitsbereich wählen</label><select id="areaSelect" required></select><button type="button" id="addHere" class="text-button">+ Bereich hinzufügen</button></div>
+<button id="stamp" class="primary">Einstempeln</button>
+</form>
+<div class="card line"><span>Heute erfasst</span><strong id="today"></strong></div>
+</section>
+<section id="reportPage" hidden>
+<h1>Übersicht</h1>
+<div class="segments" id="segments"></div>
+<div class="line period"><button id="prev" aria-label="Vorheriger Zeitraum">‹</button><strong id="periodLabel"></strong><button id="next" aria-label="Nächster Zeitraum">›</button></div>
+<div class="card"><span>Gesamtzeit</span><strong id="total" class="total"></strong></div>
+<div id="report"></div>
+</section>
+<section id="areasPage" hidden>
+<h1>Arbeitsbereiche</h1>
+<button id="add" class="primary">+ Bereich hinzufügen</button>
+<div id="areas"></div>
+</section>
+</main>
+<nav id="nav" hidden><div><button data-page="clock">Stempeln</button><button data-page="report">Übersicht</button><button data-page="areas">Bereiche</button></div></nav>
+<dialog id="editor">
+<form id="areaForm">
+<h2 id="editorTitle">Neuer Bereich</h2>
+<label for="areaName">Name</label><input id="areaName" maxlength="60" required placeholder="z. B. Projektarbeit">
+<label for="colour">Farbe</label>
+<select id="colour"><option>Limette</option><option>Violett</option><option>Türkis</option><option>Orange</option><option>Pink</option><option>Mint</option></select>
+<label id="archiveLabel" style="display:flex;align-items:center;gap:8px"><input id="archived" type="checkbox" style="width:20px">Archiviert</label>
+<p id="editorError" class="error" role="alert" hidden></p>
+<div class="line"><button type="button" id="cancel">Abbrechen</button><button>Speichern</button></div>
+</form>
+</dialog>
+<script src="app.js" defer></script>
+</html>
