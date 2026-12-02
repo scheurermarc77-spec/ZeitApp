@@ -19,6 +19,7 @@ button{border:0;background:#352a4e;color:white;padding:10px 14px;font-weight:700
 nav{position:fixed;bottom:0;left:0;right:0;background:#271d3e;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #4b3b64}
 nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.segments button{flex:1;padding-inline:5px}button[aria-pressed=true]{background:var(--lime);color:#161029}
 .line{display:flex;justify-content:space-between;align-items:center;gap:12px}.line span:first-child{min-width:0;overflow-wrap:anywhere}.line strong{white-space:nowrap}.row{padding:12px 0;border-bottom:1px solid #504266}.row{flex-wrap:wrap}.row:last-child{border-bottom:0}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}.note{font-size:.875rem;color:var(--muted)}.period{margin:14px 0;text-align:center}.period button{min-width:44px}.total{font-size:2.4rem;color:var(--lime);display:block;font-weight:850}.text-button{margin-top:8px}.error{color:#ffb6b6}dialog{width:min(92%,460px);background:var(--panel);color:white;border:1px solid #6a567e;border-radius:20px;padding:20px}dialog::backdrop{background:#110c20cc}[hidden]{display:none!important}
+.report-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block:12px}.danger{background:#542b43;color:#ffd4e1}.chart-row{display:grid;grid-template-columns:4.5rem minmax(0,1fr) auto;align-items:center;gap:10px;margin-block:8px}.chart-track{height:12px;border-radius:8px;background:#4b3b64;overflow:hidden}.chart-track span{display:block;height:100%;border-radius:inherit;background:var(--lime)}#reportChart h2{margin-top:0}
 </style>
 <main>
 <header><img src="icon.png" alt="">TaktBlitz</header>
@@ -47,7 +48,8 @@ nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.s
 <div class="segments" id="segments"></div>
 <div class="line period"><button id="prev" aria-label="Vorheriger Zeitraum">‹</button><strong id="periodLabel"></strong><button id="next" aria-label="Nächster Zeitraum">›</button></div>
 <div class="card"><span>Gesamtzeit</span><strong id="total" class="total"></strong></div>
-<button id="manualReport">+ Zeit eintragen</button>
+<div class="report-actions"><button id="manualReport">+ Zeit eintragen</button><button id="toggleChart" aria-controls="reportChart" aria-expanded="false">Diagramm einblenden</button><button id="savePdf">PDF herunterladen</button></div>
+<section id="reportChart" class="card" hidden aria-label="Arbeitszeit im Verlauf"></section>
 <div id="report"></div>
 </section>
 <section id="areasPage" hidden>
@@ -76,8 +78,17 @@ nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.s
 <div id="entryStartRow"><label for="entryStart">Beginn</label><input id="entryStart" type="datetime-local" required></div>
 <div id="entryEndRow"><label for="entryEnd">Ende</label><input id="entryEnd" type="datetime-local"></div>
 <p id="entryError" class="error" role="alert" hidden></p>
+<button type="button" id="deleteEntry" class="danger" hidden>Eintrag löschen</button>
 <div class="line"><button type="button" id="cancelEntry">Abbrechen</button><button id="saveEntry">Speichern</button></div>
 </form>
 </dialog>
-<script src="app.js?v=4" defer></script>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle">
+<form id="deleteForm">
+<h2 id="deleteTitle">Arbeitszeit löschen?</h2>
+<p id="deleteDetails"></p><p id="deleteError" class="error" role="alert" hidden></p>
+<div class="line"><button type="button" id="keepEntry" autofocus>Behalten</button><button class="danger">Löschen</button></div>
+</form>
+</dialog>
+<script src="report-pdf.js" defer></script>
+<script src="app.js?v=5" defer></script>
 </html>
