@@ -4,7 +4,7 @@ const key = 'taktblitz-v1';
 const colours = ['#d5fc55','#c8b7ff','#71ecfa','#ffad60','#ff92d2','#a2f7c1'];
 const periods = ['Tag','Woche','Monat','Jahr'];
 let data = {alias:'', areas:[], stamps:[]};
-let page = 'clock', period = 0, offset = 0, selected = '', editing = null, readable = true;
+let page = 'clock', period = 0, offset = 0, editing = null, readable = true;
 const error = message => { el('error').textContent = message; el('error').hidden = !message; };
 function load() {
   try {
@@ -73,20 +73,12 @@ function line(left, right) {
 }
 function renderClock() {
   const current = active();
-  const options = data.areas.filter(area => !area.archived);
   el('greeting').textContent = 'Hoi, ' + data.alias + '!';
   el('status').textContent = current ? 'Eingestempelt' : 'Bereit zum Einstempeln';
   el('hero').classList.toggle('running',!!current);
   el('runningArea').textContent = current ? areaById(current.area)?.name + ' · seit ' + date(current.start,clockDate) : '';
-  el('choose').hidden = !!current;
-  areaPrompt.hidden = true;
   el('backdate').disabled = !!current;
-  el('areaSelect').disabled = !!current;
-  if (!options.some(area => area.id === selected)) selected = '';
-  const placeholder = new Option('Bitte wählen','');
-  placeholder.disabled = true;
-  el('areaSelect').replaceChildren(placeholder, ...options.map(area => new Option(area.name,area.id)));
-  el('areaSelect').value = selected;
+  el('addHere').hidden = !!current || data.areas.some(area => !area.archived);
   el('stamp').textContent = current ? 'Ausstempeln' : 'Einstempeln';
   el('stamp').classList.toggle('stop',!!current);
   tick();
@@ -180,37 +172,23 @@ el('onboard').onsubmit = event => {
   const alias = el('alias').value.trim();
   if (alias && save(state => { state.alias = alias; })) render();
 };
-const areaPrompt = node('p',null,'error');
-areaPrompt.setAttribute('role','alert');
-areaPrompt.hidden = true;
-el('areaSelect').after(areaPrompt);
-el('areaSelect').addEventListener('invalid', event => {
-  event.preventDefault();
-  const hasAreas = data.areas.some(area => !area.archived);
-  areaPrompt.textContent = hasAreas ? 'Wähle zuerst einen Arbeitsbereich.' : 'Füge zuerst einen Arbeitsbereich hinzu.';
-  areaPrompt.hidden = false;
-  el(hasAreas ? 'areaSelect' : 'addHere').focus();
-});
-el('areaSelect').onchange = event => {
-  selected = event.target.value;
-  areaPrompt.hidden = true;
-};
 el('stampForm').onsubmit = event => {
   event.preventDefault();
   const current = active();
+  if (!current) {
+    openStampEditor('live');
+    return;
+  }
   const now = Date.now();
-  if (current && now < current.start) {
+  if (now < current.start) {
     error('Prüfe die Gerätezeit. Sie liegt vor dem Einstempelzeitpunkt.');
     return;
   }
-  if (save(state => {
+  save(state => {
     const running = active(state);
-    if (current && running?.id === current.id) running.end = now;
-    else if (!current && !running && state.areas.some(a => a.id === selected && !a.archived)) {
-      state.stamps.push({id:crypto.randomUUID(),area:selected,start:now,end:null});
-    } else return false;
-    return true;
-  }) && current) selected = '';
+    if (running?.id !== current.id) return false;
+    running.end = now;
+  });
   render();
 };
 el('areaForm').onsubmit = event => {
@@ -231,7 +209,6 @@ el('areaForm').onsubmit = event => {
     if (editing) Object.assign(state.areas.find(a => a.id === id),values);
     else state.areas.push(values);
   })) {
-    if (!editing && page === 'clock') selected = '';
     el('editor').close();
     render();
   } else if (!el('error').hidden) showError(el('error').textContent);
@@ -253,7 +230,9 @@ function parseDateTime(value, original) {
 function openStampEditor(mode, stamp = null) {
   entryMode = mode;
   entryOriginal = stamp;
+  const live = mode === 'live';
   const backward = mode === 'backdate';
+  const starting = live || backward;
   const open = stamp?.end === null;
   const areaSelect = el('entryArea');
   const options = data.areas.filter(area => !area.archived || area.id === stamp?.area);
@@ -261,25 +240,29 @@ function openStampEditor(mode, stamp = null) {
   placeholder.disabled = true;
   areaSelect.replaceChildren(placeholder, ...options.map(a => new Option(a.name,a.id)));
   areaSelect.value = stamp?.area ?? '';
-  el('stampTitle').textContent = backward ? 'Rückwirkend einstempeln' : stamp ? 'Stempelzeit korrigieren' : 'Arbeitszeit eintragen';
+  el('stampTitle').textContent = live ? 'Arbeitsbereich wählen' : backward ? 'Rückwirkend einstempeln' : stamp ? 'Stempelzeit korrigieren' : 'Arbeitszeit eintragen';
   el('stampHint').textContent = backward ? 'Die Stempeluhr läuft ab dem gewählten Beginn.' : open ? 'Ende leer lassen, um die Stempeluhr weiterlaufen zu lassen.' : '';
   el('stampHint').hidden = !el('stampHint').textContent;
   const now = Date.now();
   const max = dateTimeInput(now);
+  el('entryStartRow').hidden = live;
+  el('entryStart').disabled = live;
   el('entryStart').max = max;
   el('entryEnd').max = max;
   el('entryStart').value = stamp ? dateTimeInput(stamp.start) : '';
   el('entryEnd').value = stamp?.end != null ? dateTimeInput(stamp.end) : '';
-  el('entryEndRow').hidden = backward;
-  el('entryEnd').disabled = backward;
-  el('entryEnd').required = !backward && !open;
+  el('entryEndRow').hidden = starting;
+  el('entryEnd').disabled = starting;
+  el('entryEnd').required = !starting && !open;
   el('entryError').hidden = true;
-  el('saveEntry').textContent = backward ? 'Einstempeln' : 'Speichern';
+  el('saveEntry').textContent = starting ? 'Einstempeln' : 'Speichern';
   if (!options.length) {
-    error('Lege zuerst unter «Bereiche» einen Arbeitsbereich an.');
+    error('Füge zuerst einen Arbeitsbereich hinzu.');
+    if (page === 'clock') el('addHere').focus();
     return;
   }
   el('stampEditor').showModal();
+  areaSelect.focus();
 }
 
 function validateEntry(state, entry, original, now) {
@@ -299,8 +282,8 @@ el('entryForm').onsubmit = event => {
   const entry = {
     id: original?.id ?? crypto.randomUUID(),
     area: el('entryArea').value,
-    start: parseDateTime(el('entryStart').value,original?.start),
-    end: endValue && entryMode !== 'backdate' ? parseDateTime(endValue,original?.end) : null
+    start: entryMode === 'live' ? now : parseDateTime(el('entryStart').value,original?.start),
+    end: endValue ? parseDateTime(endValue,original?.end) : null
   };
   const showError = message => {
     el('entryError').textContent = message;
