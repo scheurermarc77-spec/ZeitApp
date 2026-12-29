@@ -20,6 +20,7 @@ nav{position:fixed;bottom:0;left:0;right:0;background:#271d3e;padding:8px 12px c
 nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.segments button{flex:1;padding-inline:5px}button[aria-pressed=true]{background:var(--lime);color:#161029}
 .line{display:flex;justify-content:space-between;align-items:center;gap:12px}.line span:first-child{min-width:0;overflow-wrap:anywhere}.line strong{white-space:nowrap}.row{padding:12px 0;border-bottom:1px solid #504266}.row{flex-wrap:wrap}.row:last-child{border-bottom:0}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}.note{font-size:.875rem;color:var(--muted)}.period{margin:14px 0;text-align:center}.period button{min-width:44px}.total{font-size:2.4rem;color:var(--lime);display:block;font-weight:850}.text-button{margin-top:8px}.error{color:#ffb6b6}dialog{width:min(92%,460px);background:var(--panel);color:white;border:1px solid #6a567e;border-radius:20px;padding:20px}dialog::backdrop{background:#110c20cc}[hidden]{display:none!important}
 .report-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block:12px}.danger{background:#542b43;color:#ffd4e1}.chart-row{display:grid;grid-template-columns:4.5rem minmax(0,1fr) auto;align-items:center;gap:10px;margin-block:8px}.chart-track{height:12px;border-radius:8px;background:#4b3b64;overflow:hidden}.chart-track span{display:block;height:100%;border-radius:inherit;background:var(--lime)}#reportChart h2{margin-top:0}
+.day-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.day-part{margin-block:10px}.day-fields input{margin-top:4px}#dailyDialog{max-height:calc(100dvh - 32px);overflow:auto}
 </style>
 <main>
 <header><img src="icon.png" alt="">TaktBlitz</header>
@@ -40,7 +41,7 @@ nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.s
 <button id="stamp" class="primary">Einstempeln</button>
 </form>
 <button type="button" id="addHere" class="text-button" hidden>+ Bereich hinzufügen</button>
-<div class="line" style="margin-top:12px;flex-wrap:wrap"><button id="manualClock">+ Zeit eintragen</button><button id="backdate">Rückwirkend einstempeln</button></div>
+<div class="line" style="margin-top:12px;flex-wrap:wrap"><button id="dailyClock">Tagesstunden erfassen</button><button id="manualClock">+ Zeit eintragen</button><button id="backdate">Rückwirkend einstempeln</button></div>
 <div class="card line"><span>Heute erfasst</span><strong id="today"></strong></div>
 </section>
 <section id="reportPage" hidden>
@@ -48,7 +49,7 @@ nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.s
 <div class="segments" id="segments"></div>
 <div class="line period"><button id="prev" aria-label="Vorheriger Zeitraum">‹</button><strong id="periodLabel"></strong><button id="next" aria-label="Nächster Zeitraum">›</button></div>
 <div class="card"><span>Gesamtzeit</span><strong id="total" class="total"></strong></div>
-<div class="report-actions"><button id="manualReport">+ Zeit eintragen</button><button id="toggleChart" aria-controls="reportChart" aria-expanded="false">Diagramm einblenden</button><button id="savePdf">PDF herunterladen</button></div>
+<div class="report-actions"><button id="dailyReport">Tagesstunden erfassen</button><button id="manualReport">+ Zeit eintragen</button><button id="toggleChart" aria-controls="reportChart" aria-expanded="false">Diagramm einblenden</button><button id="savePdf">PDF herunterladen</button></div>
 <section id="reportChart" class="card" hidden aria-label="Arbeitszeit im Verlauf"></section>
 <div id="report"></div>
 </section>
@@ -90,5 +91,17 @@ nav>div,.segments{display:flex;max-width:560px;margin:auto;gap:4px}nav button,.s
 </form>
 </dialog>
 <script src="report-pdf.js" defer></script>
-<script src="app.js?v=5" defer></script>
+<dialog id="dailyDialog" aria-labelledby="dailyHeading">
+<form id="dailyForm">
+<h2 id="dailyHeading">Tagesstunden erfassen</h2>
+<label for="dailyDate">Datum</label><input id="dailyDate" type="date" required>
+<div class="day-fields"><label>Stunden<input id="dailyHours" type="number" min="0" max="24" step="1" inputmode="numeric" required></label><label>Minuten<input id="dailyMinutes" type="number" min="0" max="59" step="1" inputmode="numeric" required></label></div>
+<h3>Auf Arbeitsbereiche verteilen</h3>
+<div id="dailyParts"></div>
+<p id="dailyBalance" role="status"></p><p id="dailyError" class="error" role="alert" hidden></p>
+<button id="dailyDelete" type="button" class="danger" hidden>Tagesstunden löschen</button>
+<div class="line"><button id="dailyCancel" type="button">Abbrechen</button><button>Speichern</button></div>
+</form>
+</dialog>
+<script src="app.js?v=6" defer></script>
 </html>

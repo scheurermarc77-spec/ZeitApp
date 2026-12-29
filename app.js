@@ -31,6 +31,18 @@ function save(change) {
     return false;
   }
 }
+const dailyEntries = state => state.days ?? [];
+const dayKey = ms => dateTimeInput(ms).slice(0,10);
+const dayStart = key => +new Date(key+'T00:00');
+const unassigned = 'Ohne Bereich';
+
+function daySummary(from,to) {
+  return dailyEntries(data).filter(day => {
+    const start = dayStart(day.date);
+    return start >= from && start < to;
+  });
+}
+
 const active = (state = data) => state.stamps.find(stamp => stamp.end === null);
 const areaById = id => data.areas.find(area => area.id === id);
 const time = (ms, clock = false) => {
@@ -88,7 +100,7 @@ function tick() {
   const current = active();
   const [from,to] = bounds(new Date(now),0);
   el('timer').textContent = time(current ? now-current.start : 0,true);
-  el('today').textContent = time(data.stamps.reduce((sum, stamp) => sum+overlap(stamp,from,to,now),0));
+  el('today').textContent = time(data.stamps.reduce((sum, stamp) => sum+overlap(stamp,from,to,now),0) + daySummary(from,to).reduce((sum,day) => sum + day.total*60000,0));
 }
 let chartVisible = false;
 
@@ -98,14 +110,23 @@ function reportData() {
   const entries = data.stamps.filter(s => s.start < to && s.start <= now && ((s.end ?? now) > from || s.start >= from)).sort((a,b) => b.start-a.start);
   const totals = new Map();
   for (const stamp of entries) totals.set(stamp.area,(totals.get(stamp.area) ?? 0)+overlap(stamp,from,to,now));
+  const days = daySummary(from,to).sort((a,b) => b.date.localeCompare(a.date));
+  for (const day of days) {
+    let remainder = day.total;
+    for (const part of day.parts) {
+      totals.set(part.area,(totals.get(part.area) ?? 0)+part.minutes*60000);
+      remainder -= part.minutes;
+    }
+    if (remainder) totals.set(null,(totals.get(null) ?? 0)+remainder*60000);
+  }
   const title = [
     () => date(from,{...shortDate,weekday:'short'}),
     () => date(from,shortDate) + ' – ' + date(to-1,shortDate),
     () => date(from,{month:'long',year:'numeric'}),
     () => date(from,{year:'numeric'})
   ][period]();
-  const areaTotals = [...totals].map(([id,ms]) => ({name:areaById(id)?.name ?? 'Arbeitsbereich',ms,id}));
-  return {now,from,to,entries,areaTotals,title,total:areaTotals.reduce((sum,area) => sum+area.ms,0)};
+  const areaTotals = [...totals].map(([id,ms]) => ({name:id === null ? unassigned : areaById(id)?.name ?? 'Arbeitsbereich',ms,id}));
+  return {now,from,to,entries,days,areaTotals,title,total:areaTotals.reduce((sum,area) => sum+area.ms,0)};
 }
 
 function stampInterval(stamp) {
@@ -115,7 +136,7 @@ function stampInterval(stamp) {
 }
 
 function chartRows(report) {
-  const {from,to,entries,now} = report;
+  const {from,to,entries,days,now} = report;
   const rows = [];
   for (let start = from; start < to;) {
     const d = new Date(start);
@@ -132,9 +153,13 @@ function chartRows(report) {
       label = period === 1 ? date(start,{weekday:'short'}) : day + '–' + new Date(Math.min(next,to)-1).getDate() + '.';
     }
     const end = Math.min(next,to);
-    rows.push({label,ms:entries.reduce((sum,stamp) => sum+overlap(stamp,start,end,now),0)});
+    rows.push({label,ms:entries.reduce((sum,stamp) => sum+overlap(stamp,start,end,now),0) + (period === 0 ? 0 : days.reduce((sum,day) => {
+      const at = dayStart(day.date);
+      return sum + (at >= start && at < end ? day.total*60000 : 0);
+    },0))});
     start = end;
   }
+  if (period === 0 && days.length) rows.push({label:'Ohne Uhrzeit',ms:days.reduce((sum,day) => sum+day.total*60000,0)});
   return rows;
 }
 
@@ -161,22 +186,22 @@ function renderChart(report) {
 
 function renderReport() {
   const report = reportData();
-  const {now,from,to,entries,areaTotals,title,total} = report;
+  const {now,from,to,entries,days,areaTotals,title,total} = report;
   el('periodLabel').textContent = title;
   el('total').textContent = time(total);
   renderChart(report);
   el('next').disabled = offset === 0;
   [...el('segments').children].forEach((button,i) => button.setAttribute('aria-pressed',String(i===period)));
   const target = el('report');
-  if (!entries.length) {
+  if (!entries.length && !days.length) {
     target.replaceChildren(node('p','Für diesen Zeitraum gibt es noch keine Stempelzeiten.'));
     return;
   }
   const summary = node('div',null,'card');
   const details = node('div',null,'card');
-  for (const {id,ms} of areaTotals) {
+  for (const {id,name,ms} of areaTotals) {
     const area = areaById(id);
-    summary.append(line(area ? label(area) : node('span','Arbeitsbereich'),node('strong',time(ms))));
+    summary.append(line(area ? label(area) : node('span',name),node('strong',time(ms))));
   }
   for (const stamp of entries) {
     const caption = node('span',areaById(stamp.area)?.name ?? 'Arbeitsbereich');
@@ -194,7 +219,20 @@ function renderReport() {
     }
     details.append(line(caption,actions));
   }
-  target.replaceChildren(node('h2','Nach Bereich'),summary,node('h2','Stempelzeiten'),details);
+  target.replaceChildren(node('h2','Nach Bereich'),summary);
+  if (entries.length) target.append(node('h2','Stempelzeiten'),details);
+  if (days.length) {
+    const list = node('div',null,'card');
+    for (const day of days) {
+      const edit = node('button','Verteilen / ändern');
+      edit.onclick = () => openDaily(day.date);
+      const details = node('span',date(dayStart(day.date),shortDate));
+      const remaining = day.total-day.parts.reduce((sum,part) => sum+part.minutes,0);
+      details.append(node('div',time(day.total*60000)+(remaining ? ' · '+time(remaining*60000)+' offen' : ''),'note'));
+      list.append(line(details,edit));
+    }
+    target.append(node('h2','Tagesstunden'),list);
+  }
 }
 function renderAreas() {
   const target = el('areas');
@@ -337,6 +375,10 @@ function validateEntry(state, entry, original, now) {
   if (!Number.isFinite(entry.start) || entry.start > now) return 'Wähle einen gültigen Beginn bis jetzt.';
   if (entry.end !== null && (!Number.isFinite(entry.end) || entry.end <= entry.start || entry.end > now)) return 'Das Ende muss nach dem Beginn liegen und darf nicht in der Zukunft sein.';
   if (entry.end === null && state.stamps.some(s => s.id !== entry.id && s.end === null)) return 'Stemple zuerst die laufende Arbeitszeit aus.';
+  if (dailyEntries(state).some(day => {
+    const [from,to] = bounds(new Date(dayStart(day.date)),0);
+    return entry.start < to && (entry.end ?? now) >= from && (entry.end ?? Infinity) > from;
+  })) return 'Für diesen Tag sind bereits Tagesstunden erfasst.';
   const overlaps = state.stamps.some(s => s.id !== entry.id && s.start < (entry.end ?? Infinity) && (s.end ?? Infinity) > entry.start && (s.end === null || s.end > s.start));
   return overlaps ? 'Diese Zeit überschneidet sich mit einem bestehenden Eintrag.' : '';
 }
@@ -409,11 +451,18 @@ el('savePdf').onclick = () => {
   const pdf = makeReportPdf({
     period:periods[period], title:report.title, alias:data.alias, total:time(report.total),
     areas:report.areaTotals.map(area => [area.name,time(area.ms)]),
-    entries:report.entries.map(stamp => [
+    entries:[...report.entries.map(stamp => [
       areaById(stamp.area)?.name ?? 'Arbeitsbereich',
       stampInterval(stamp),
       time(overlap(stamp,report.from,report.to,report.now))
-    ]),
+    ]), ...report.days.map(day => [
+      'Tagesstunden',
+      date(dayStart(day.date),shortDate) + ' · ' + day.parts.map(part => (areaById(part.area)?.name ?? 'Arbeitsbereich') + ' ' + time(part.minutes*60000)).concat(
+        day.total > day.parts.reduce((sum,part) => sum+part.minutes,0)
+          ? [unassigned + ' ' + time((day.total-day.parts.reduce((sum,part) => sum+part.minutes,0))*60000)] : []
+      ).join(', '),
+      time(day.total*60000)
+    ])],
     chart:chartVisible ? chartRows(report).map(row => ({...row,duration:time(row.ms)})) : []
   });
   const url = URL.createObjectURL(pdf);
@@ -424,6 +473,131 @@ el('savePdf').onclick = () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url),60000);
+};
+let originalDay = null;
+let partInputs = [];
+
+function minuteFields(hours, minutes) {
+  return Number(hours.value)*60+Number(minutes.value);
+}
+
+function showDailyError(message) {
+  el('dailyError').textContent = message;
+  el('dailyError').hidden = !message;
+}
+
+function updateDailyBalance() {
+  const total = minuteFields(el('dailyHours'),el('dailyMinutes'));
+  const assigned = partInputs.reduce((sum,part) => sum+minuteFields(part.hours,part.minutes),0);
+  const difference = total-assigned;
+  el('dailyBalance').textContent = difference < 0
+    ? time(-difference*60000)+' zu viel verteilt'
+    : 'Noch zu verteilen · '+time(difference*60000);
+}
+
+function loadDailyForm() {
+  const key = el('dailyDate').value;
+  originalDay = dailyEntries(data).find(day => day.date === key) ?? null;
+  const total = originalDay?.total ?? 0;
+  el('dailyHours').value = Math.floor(total/60);
+  el('dailyMinutes').value = total%60;
+  el('dailyDelete').hidden = !originalDay;
+  const target = el('dailyParts');
+  target.replaceChildren();
+  partInputs = [];
+  for (const area of data.areas) {
+    const existing = originalDay?.parts.find(part => part.area === area.id);
+    if (area.archived && !existing) continue;
+    const amount = existing?.minutes ?? 0;
+    const section = node('fieldset',null,'day-part');
+    section.append(node('legend',area.name));
+    const fields = node('div',null,'day-fields');
+    const inputs = ['Stunden','Minuten'].map((caption,index) => {
+      const label = node('label',caption);
+      const input = node('input');
+      input.type = 'number';
+      input.inputMode = 'numeric';
+      input.min = '0';
+      input.max = index ? '59' : '24';
+      input.step = '1';
+      input.value = index ? amount%60 : Math.floor(amount/60);
+      label.append(input);
+      fields.append(label);
+      return input;
+    });
+    section.append(fields);
+    target.append(section);
+    partInputs.push({area:area.id,hours:inputs[0],minutes:inputs[1]});
+  }
+  if (!partInputs.length) target.append(node('p','Unter «Bereiche» kannst du Arbeitsbereiche für die spätere Verteilung anlegen.'));
+  showDailyError('');
+  updateDailyBalance();
+}
+
+function openDaily(key) {
+  el('dailyDate').max = dayKey(Date.now());
+  el('dailyDate').value = key;
+  loadDailyForm();
+  el('dailyDialog').showModal();
+}
+
+function matchesOriginalDay(state,key) {
+  return JSON.stringify(dailyEntries(state).find(day => day.date === key) ?? null) === JSON.stringify(originalDay);
+}
+
+el('dailyClock').onclick = () => openDaily(dayKey(Date.now()));
+el('dailyReport').onclick = () => openDaily(dayKey(period === 0 ? reportData().from : Date.now()));
+el('dailyCancel').onclick = () => el('dailyDialog').close();
+el('dailyDate').onchange = loadDailyForm;
+el('dailyForm').oninput = updateDailyBalance;
+el('dailyForm').onsubmit = event => {
+  event.preventDefault();
+  const key = el('dailyDate').value;
+  const start = dayStart(key);
+  const now = Date.now();
+  const total = minuteFields(el('dailyHours'),el('dailyMinutes'));
+  const parts = partInputs.map(part => ({area:part.area,minutes:minuteFields(part.hours,part.minutes)})).filter(part => part.minutes > 0);
+  if (!Number.isFinite(start) || start > now || !Number.isInteger(total) || total <= 0 || total > 1440) {
+    showDailyError('Gib ein gültiges Datum und eine Dauer von 1 Minute bis 24 Stunden ein.');
+    return;
+  }
+  if (parts.reduce((sum,part) => sum+part.minutes,0) > total) {
+    showDailyError('Die verteilte Zeit darf das Tagestotal nicht überschreiten.');
+    return;
+  }
+  showDailyError('');
+  const [from,to] = bounds(new Date(start),0);
+  if (save(state => {
+    if (!matchesOriginalDay(state,key)) {
+      showDailyError('Der Tageseintrag wurde inzwischen geändert. Öffne ihn erneut.');
+      return false;
+    }
+    if (state.stamps.some(stamp => overlap(stamp,from,to,now) > 0 || (stamp.end === null && stamp.start < to))) {
+      showDailyError('Für diesen Tag gibt es bereits Stempelzeiten. Verwende für diesen Tag die bestehenden Stempelzeiten oder einen Tageseintrag.');
+      return false;
+    }
+    if (parts.some(part => !state.areas.some(area => area.id === part.area && (!area.archived || originalDay?.parts.some(previous => previous.area === area.id))))) {
+      showDailyError('Ein Arbeitsbereich ist nicht mehr verfügbar. Öffne den Eintrag erneut.');
+      return false;
+    }
+    state.days = [...dailyEntries(state).filter(day => day.date !== key),{date:key,total,parts}];
+  })) {
+    el('dailyDialog').close();
+    render();
+  } else if (!el('error').hidden) showDailyError(el('error').textContent);
+};
+el('dailyDelete').onclick = () => {
+  if (!originalDay || !window.confirm('Tagesstunden für '+date(dayStart(originalDay.date),shortDate)+' löschen?')) return;
+  if (save(state => {
+    if (!matchesOriginalDay(state,originalDay.date)) {
+      showDailyError('Der Tageseintrag wurde inzwischen geändert. Öffne ihn erneut.');
+      return false;
+    }
+    state.days = dailyEntries(state).filter(day => day.date !== originalDay.date);
+  })) {
+    el('dailyDialog').close();
+    render();
+  } else if (!el('error').hidden) showDailyError(el('error').textContent);
 };
 el('manualClock').onclick = el('manualReport').onclick = () => openStampEditor('manual');
 el('backdate').onclick = () => openStampEditor('backdate');
